@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Dark App Icon Background -->
+  <rect width="512" height="512" rx="112" fill="#0a0a0a"/>
+  
+  <!-- Neon Gradient -->
+  <defs>
+    <linearGradient id="brand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background Card (Faded) -->
+  <rect x="176" y="106" width="160" height="300" rx="24" fill="none" stroke="url(#brand)" stroke-width="24" opacity="0.3"/>
+  
+  <!-- Middle Card (Slightly Faded) -->
+  <rect x="146" y="136" width="220" height="240" rx="24" fill="none" stroke="url(#brand)" stroke-width="24" opacity="0.6"/>
+  
+  <!-- Main Front Card -->
+  <rect x="116" y="166" width="280" height="180" rx="24" fill="none" stroke="url(#brand)" stroke-width="24"/>
+  
+  <!-- Play Icon -->
+  <polygon points="236,216 236,296 296,256" fill="url(#brand)"/>
+</svg>

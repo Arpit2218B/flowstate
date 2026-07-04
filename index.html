@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>FlowState</title>
+  
+  <!-- PWA Requirements -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <style>
+    /* --- Reset & Base --- */
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    html, body { height: 100%; background-color: #000; color: #fff; overflow: hidden; overscroll-behavior-y: none; }
+
+    /* --- Feed Container --- */
+    .feed-container {
+      height: 100vh; height: 100dvh; width: 100vw;
+      overflow-y: scroll; scroll-snap-type: y mandatory;
+      -webkit-overflow-scrolling: touch; -ms-overflow-style: none; scrollbar-width: none; 
+    }
+    .feed-container::-webkit-scrollbar { display: none; }
+
+    /* --- Floating Card --- */
+    .card {
+      height: calc(100dvh - 30px); width: calc(100vw - 30px);
+      margin: 15px auto; border-radius: 24px;
+      overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1);
+      flex-shrink: 0; scroll-snap-align: center; scroll-snap-stop: always;
+      position: relative; display: flex; flex-direction: column; justify-content: flex-end;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5); cursor: pointer;
+      background-image: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 50%, transparent 100%);
+    }
+
+    .play-overlay {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 65px; height: 65px; background: rgba(0,0,0,0.4); border-radius: 50%; 
+      display: flex; align-items: center; justify-content: center;
+      z-index: 2; backdrop-filter: blur(8px); pointer-events: none;
+      border: 2px solid rgba(255,255,255,0.3);
+    }
+    .play-overlay svg { fill: white; width: 30px; height: 30px; margin-left: 5px; opacity: 0.9; }
+
+    .card-content {
+      position: relative; z-index: 2; padding: 25px 20px 30px 20px;
+      display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+    }
+    .text-content { flex: 1; padding-right: 20px; }
+
+    .channel-tag {
+      display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 0, 0, 0.8); 
+      backdrop-filter: blur(8px); padding: 6px 12px; border-radius: 20px;
+      font-size: 0.75rem; font-weight: 700; text-transform: uppercase; margin-bottom: 12px;
+    }
+    .card-title { font-size: 1.4rem; font-weight: 700; margin-bottom: 8px; line-height: 1.25; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
+    .card-details { font-size: 0.95rem; color: #ccc; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .read-more-prompt { margin-top: 15px; font-size: 0.9rem; color: #fff; opacity: 0.8; font-weight: 600; }
+
+    /* Actions */
+    .actions { display: flex; flex-direction: column; gap: 20px; padding-bottom: 5px; pointer-events: auto; }
+    .action-btn { background: none; border: none; color: white; font-size: 24px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; transition: transform 0.2s; }
+    .action-btn:active { transform: scale(0.8); }
+    .action-text { font-size: 0.7rem; font-weight: 600; }
+    .liked svg { fill: #ef4444; color: #ef4444; }
+
+    /* Settings Gear */
+    .settings-btn {
+      position: absolute; top: 25px; right: 25px; z-index: 10;
+      background: rgba(255, 255, 255, 0.15); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.2); color: white;
+      width: 44px; height: 44px; border-radius: 50%; font-size: 1.3rem;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.5); transition: background 0.2s;
+    }
+
+    .title-logo {
+      position: absolute; top: 24px; left: 22px; z-index: 10;
+      display: flex; align-items: center; gap: 10px; pointer-events: none;
+      padding: 7px 12px 7px 8px; border-radius: 24px;
+      background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px); box-shadow: 0 4px 15px rgba(0,0,0,0.35);
+    }
+    .title-logo img { width: 32px; height: 32px; display: block; border-radius: 9px; }
+    .title-logo span { font-size: 1rem; font-weight: 800; letter-spacing: 0; }
+
+    /* Modals */
+    .modal {
+      position: fixed; inset: 0; background: #0f0f0f; z-index: 20;
+      display: flex; flex-direction: column; overflow-y: auto;
+      transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); transform: translateY(100%);
+    }
+    .modal.active { transform: translateY(0); }
+    .modal-header {
+      position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
+      padding: 15px 20px; background: rgba(15, 15, 15, 0.95); backdrop-filter: blur(10px);
+      border-bottom: 1px solid #333; z-index: 21;
+    }
+    .close-btn { background: #333; border: none; color: white; width: 36px; height: 36px; border-radius: 50%; font-size: 1.4rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .modal-content { padding: 20px 20px 80px 20px; max-width: 650px; margin: 0 auto; width: 100%; }
+    .modal-title { font-size: 1.8rem; margin-bottom: 20px; line-height: 1.3; }
+    .modal-body { font-size: 1.05rem; line-height: 1.6; color: #cbd5e1; }
+    .modal-body img { max-width: 100%; height: auto; border-radius: 8px; margin: 15px 0; }
+    .modal-body pre { background: #1e1e1e; padding: 15px; border-radius: 6px; overflow-x: auto; margin: 15px 0; font-family: monospace; font-size: 0.9rem; }
+    .modal-body code { background: #2d2d2d; padding: 2px 5px; border-radius: 4px; font-family: monospace; font-size: 0.9em; }
+    .modal-body h2, .modal-body h3 { color: #fff; margin: 25px 0 10px 0; line-height: 1.2; }
+    .modal-body a { color: #60a5fa; text-decoration: none; }
+    .modal-body p { margin-bottom: 15px; }
+
+    /* Video Player */
+    .video-modal-close {
+      position: absolute; top: 20px; right: 20px; z-index: 9999;
+      background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(5px);
+      border: 2px solid rgba(255, 255, 255, 0.8); color: white;
+      width: 44px; height: 44px; border-radius: 50%; font-size: 1.8rem; 
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .video-wrapper { width: 100%; aspect-ratio: 16 / 9; background: #111; position: relative; z-index: 21; margin-top: auto; margin-bottom: auto;}
+    .video-wrapper iframe { width: 100%; height: 100%; border: none; }
+
+    /* Settings UI */
+    .settings-content { padding: 20px; max-width: 600px; margin: 0 auto; width: 100%; }
+    .search-box { display: flex; gap: 10px; margin-bottom: 20px; width: 100%; }
+    .search-box input { flex: 1; min-width: 0; padding: 14px; border-radius: 12px; border: 1px solid #333; background: #1a1a1a; color: white; font-size: 1rem; }
+    .search-box button { padding: 0 15px; border-radius: 12px; border: none; background: #3b82f6; color: white; font-weight: bold; cursor: pointer; white-space: nowrap; }
+    .channel-item { display: flex; justify-content: space-between; align-items: center; background: #1a1a1a; padding: 12px 15px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #333; width: 100%; }
+    .channel-info { display: flex; align-items: center; gap: 12px; font-weight: 600; min-width: 0; flex: 1; padding-right: 10px; }
+    .channel-info span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    .channel-avatar { width: 44px; height: 44px; border-radius: 50%; background: #444; object-fit: cover; flex-shrink: 0; }
+    .add-btn { background: #10b981; color: white; border: none; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: bold; flex-shrink: 0; }
+    .remove-btn { background: #ef4444; color: white; border: none; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: bold; flex-shrink: 0; }
+    
+    .loader { 
+      height: calc(100dvh - 30px); width: calc(100vw - 30px); margin: 15px auto;
+      border-radius: 24px; scroll-snap-align: center; display: flex; align-items: center; flex-direction: column; gap: 10px;
+      justify-content: center; color: #888; background-color: #111; text-align: center; padding: 20px;
+    }
+
+    .toast {
+      position: fixed; left: 15px; right: 15px; bottom: 24px; z-index: 99998;
+      max-width: 520px; margin: 0 auto; padding: 14px 16px;
+      border-radius: 14px; background: rgba(20, 20, 20, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.18); color: #fff;
+      box-shadow: 0 14px 35px rgba(0, 0, 0, 0.45);
+      font-size: 0.95rem; line-height: 1.35; text-align: center;
+      opacity: 0; transform: translateY(16px);
+      pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* --- FlowState Splash Screen --- */
+    .splash-screen {
+      position: fixed; inset: 0; background-color: #000; z-index: 99999;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      transition: opacity 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.6s;
+    }
+    
+    .splash-screen.hidden { 
+      opacity: 0; 
+      visibility: hidden; 
+    }
+    
+    .splash-title {
+      font-size: 2.5rem; font-weight: 800; margin-top: 20px; letter-spacing: 1px;
+      /* Neon Gradient Text */
+      background: linear-gradient(to right, #3b82f6, #ec4899);
+      -webkit-background-clip: text; 
+      -webkit-text-fill-color: transparent;
+    }
+
+    .splash-logo { 
+      animation: pulseLogo 1.5s infinite ease-in-out; 
+    }
+    
+    @keyframes pulseLogo {
+      0% { transform: scale(1); opacity: 0.8; }
+      50% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(1); opacity: 0.8; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- FlowState Splash Screen Overlay -->
+  <div id="splashScreen" class="splash-screen">
+    <svg class="splash-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="120" height="120">
+      <defs>
+        <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#3b82f6" />
+          <stop offset="100%" stop-color="#ec4899" />
+        </linearGradient>
+      </defs>
+      <rect x="176" y="106" width="160" height="300" rx="24" fill="none" stroke="url(#brandGrad)" stroke-width="24" opacity="0.3"/>
+      <rect x="146" y="136" width="220" height="240" rx="24" fill="none" stroke="url(#brandGrad)" stroke-width="24" opacity="0.6"/>
+      <rect x="116" y="166" width="280" height="180" rx="24" fill="none" stroke="url(#brandGrad)" stroke-width="24"/>
+      <polygon points="236,216 236,296 296,256" fill="url(#brandGrad)"/>
+    </svg>
+    <h1 class="splash-title">FlowState</h1>
+  </div>
+
+  <div class="title-logo" aria-label="FlowState">
+    <img src="./icon.svg" alt="">
+    <span>FlowState</span>
+  </div>
+
+  <button id="settingsBtn" class="settings-btn">⚙️</button>
+
+  <div id="feed" class="feed-container">
+    <div id="loading" class="loader">Initializing Feed...</div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="settingsModal" class="modal">
+    <div class="modal-header">
+      <span style="font-size: 1.2rem; font-weight: bold;">Manage Your Feed</span>
+      <button class="close-btn" id="closeSettings">&times;</button>
+    </div>
+    <div class="settings-content">
+      <p style="color: #aaa; margin-bottom: 15px; font-size: 0.9rem;">Search for any YouTube channel to add their videos to your swipe feed.</p>
+      
+      <div class="search-box">
+        <input type="text" id="channelSearch" placeholder="e.g. Fireship" />
+        <button id="searchBtn">Search</button>
+      </div>
+      <div id="searchResults" style="margin-bottom: 30px;"></div>
+      
+      <h3 style="margin-bottom: 15px; border-bottom: 1px solid #333; padding-bottom: 10px;">Configured Channels</h3>
+      <div id="savedChannelsList"></div>
+    </div>
+  </div>
+
+  <div id="videoModal" class="modal" style="background: #000;">
+    <button class="video-modal-close" id="closeVideo">&times;</button>
+    <div class="video-wrapper" id="videoContainer"></div>
+  </div>
+
+  <div id="articleModal" class="modal">
+    <div class="modal-header">
+      <span id="modalMeta" style="font-weight: 600; color: #888; font-size: 0.9rem;">Dev.to</span>
+      <button class="close-btn" id="closeArticle">&times;</button>
+    </div>
+    <div class="modal-content">
+      <h1 class="modal-title" id="articleTitle"></h1>
+      <div class="modal-body" id="articleBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let isAppBooted = false;
+    const appStartTime = Date.now();
+    // ==========================================
+    // REGISTER PWA SERVICE WORKER
+    // ==========================================
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(err => console.log('SW Registration failed: ', err));
+      });
+    }
+
+    // const API_KEY = 'AIzaSyC2ykuIWxTYMEs2jXPHxb74TyhaJvV5J-s'; 
+    const API_KEY = 'AIzaSyDR89KGjWkNJWoo9B3nw948i5d0yHFMbR8'; 
+    const ICONS = {
+      heart: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>`,
+      play: `<svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`
+    };
+    const CARD_COLORS = ['#1e1b4b', '#422006', '#064e3b', '#4c1d95', '#7f1d1d', '#0f766e', '#831843'];
+
+    const feedContainer = document.getElementById('feed');
+    const loadingIndicator = document.getElementById('loading');
+    const toast = document.getElementById('toast');
+    const VIDEO_FALLBACK_KEY = 'reels_video_retry_after';
+    const VIDEO_RETRY_DELAY = 24 * 60 * 60 * 1000;
+    const REQUEST_TIMEOUT = 9000;
+    
+    let colorIndex = 0;
+    let isFetching = false;
+    let currentFetchIndex = 0;
+    let channelTokens = {}; 
+    let isTextFallback = false;
+    let devToPage = 1;
+    let devToHasMore = true;
+    let isDevToFetching = false;
+    let toastTimer = null;
+
+    let savedChannels = JSON.parse(localStorage.getItem('reels_channels')) || [
+      { id: 'UCf9T51_FmMlfhiGpoes0yFA', name: 'Piyush Garg', avatar: 'https://yt3.googleusercontent.com/ytc/AIdro_k6_U-mB-U6W5E1T9_U_R_m_l_F_m_l_F_m_l_F=s176-c-k-c0x00ffffff-no-rj' }
+    ];
+
+    function shouldUseTextFallback() {
+      const retryAfter = Number(localStorage.getItem(VIDEO_FALLBACK_KEY) || 0);
+      if (!retryAfter) return false;
+      if (Date.now() >= retryAfter) {
+        localStorage.removeItem(VIDEO_FALLBACK_KEY);
+        isTextFallback = false;
+        return false;
+      }
+      return true;
+    }
+
+    function showToast(message) {
+      clearTimeout(toastTimer);
+      toast.textContent = message;
+      toast.classList.add('show');
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 6500);
+    }
+
+    function startTextFallback(message = "Video feed unavailable. Showing Dev.to articles for now.") {
+      if (!shouldUseTextFallback()) {
+        localStorage.setItem(VIDEO_FALLBACK_KEY, String(Date.now() + VIDEO_RETRY_DELAY));
+      }
+      isTextFallback = true;
+      isFetching = false;
+      loadingIndicator.innerHTML = message;
+      showToast("Free access exceeded, switching to article mode. Will refresh videos in 24 hours.");
+    }
+
+    function fetchJsonWithTimeout(url, timeout = REQUEST_TIMEOUT) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+      return fetch(url, { signal: controller.signal }).then(async response => {
+        clearTimeout(timeoutId);
+        const data = await response.json();
+        return { response, data };
+      }).catch(error => {
+        clearTimeout(timeoutId);
+        throw error;
+      });
+    }
+
+    async function loadMoreVideos() {
+      if (shouldUseTextFallback()) {
+        startTextFallback("Showing Dev.to articles. Video retry will happen after 24 hours.");
+        await fetchDevToFeed();
+        return;
+      }
+
+      const activeChannels = savedChannels.filter(c => channelTokens[c.id] !== 'END');
+      if (activeChannels.length === 0) {
+        loadingIndicator.innerHTML = savedChannels.length === 0 ? "Feed is empty. Click ⚙️ to add channels!" : "You've watched everything!";
+        return;
+      }
+
+      if (isFetching) return;
+      isFetching = true;
+      loadingIndicator.innerHTML = "Fetching videos...";
+
+      try {
+        const channelsToFetch = [];
+        const numToFetch = Math.min(3, activeChannels.length);
+        
+        for (let i = 0; i < numToFetch; i++) {
+          channelsToFetch.push(activeChannels[currentFetchIndex % activeChannels.length]);
+          currentFetchIndex++;
+        }
+
+        let hadVideoFetchError = false;
+        const fetchPromises = channelsToFetch.map(async (channel) => {
+          const token = channelTokens[channel.id] || '';
+          const uploadsPlaylistId = channel.id.replace(/^UC/, 'UU');
+          let url = `https://www.googleapis.com/youtube/v3/playlistItems?key=${API_KEY}&playlistId=${uploadsPlaylistId}&part=snippet&maxResults=4`;
+          if (token) url += `&pageToken=${token}`;
+
+          try {
+            const { data } = await fetchJsonWithTimeout(url);
+            
+            // Note: If the Service Worker intercepted a 403, it returns a 200 response with custom {error: ...} JSON.
+            if (data.error) throw new Error(data.error.message);
+
+            channelTokens[channel.id] = data.nextPageToken ? data.nextPageToken : 'END';
+            return (data.items || [])
+              .filter(item => item.snippet.resourceId && item.snippet.resourceId.videoId)
+              .map(item => ({
+                id: item.snippet.resourceId.videoId,
+                title: decodeHtml(item.snippet.title),
+                channel: item.snippet.videoOwnerChannelTitle || channel.name,
+              }));
+          } catch (e) {
+            hadVideoFetchError = true;
+            return [];
+          }
+        });
+
+        const results = await Promise.all(fetchPromises);
+        
+        const mixedVideos = [];
+        const maxLen = Math.max(...results.map(r => r.length));
+        
+        for (let i = 0; i < maxLen; i++) {
+          for (let j = 0; j < results.length; j++) {
+            if (results[j][i]) mixedVideos.push(results[j][i]);
+          }
+        }
+
+        if (mixedVideos.length > 0) {
+          renderCards(mixedVideos);
+        } else if (hadVideoFetchError) {
+          startTextFallback("Video API timed out or failed. Showing Dev.to articles for 24 hours.");
+          await fetchDevToFeed();
+        } else {
+          loadingIndicator.innerHTML = "You've watched everything!";
+        }
+      } catch (err) {
+        startTextFallback("Error connecting to YouTube. Showing Dev.to articles for 24 hours.");
+        await fetchDevToFeed();
+      } finally {
+        isFetching = false;
+        
+        // Hide Splash Screen logic (only runs once)
+        if (!isAppBooted) {
+          isAppBooted = true;
+          const elapsed = Date.now() - appStartTime;
+          // Force splash to show for at least 1.5 seconds for branding, 
+          // even if the API responds instantly.
+          const delay = Math.max(0, 1500 - elapsed);
+          
+          setTimeout(() => {
+            document.getElementById('splashScreen').classList.add('hidden');
+          }, delay);
+        }
+      }
+    }
+
+    async function fetchDevToFeed() {
+      if (isDevToFetching || !devToHasMore) return;
+      isDevToFetching = true;
+      loadingIndicator.innerHTML = "Fetching Dev.to articles...";
+
+      try {
+        const { data } = await fetchJsonWithTimeout(`https://dev.to/api/articles?tag=frontend&per_page=5&page=${devToPage}`);
+
+        if (!Array.isArray(data) || data.length === 0) {
+          devToHasMore = false;
+          loadingIndicator.innerHTML = "You're all caught up!";
+          return;
+        }
+
+        renderArticleCards(data);
+        devToPage++;
+      } catch (error) {
+        devToHasMore = false;
+        loadingIndicator.innerHTML = "Dev.to feed unavailable. Please refresh later.";
+      } finally {
+        isDevToFetching = false;
+
+        if (!isAppBooted) {
+          isAppBooted = true;
+          const elapsed = Date.now() - appStartTime;
+          const delay = Math.max(0, 1500 - elapsed);
+          setTimeout(() => {
+            document.getElementById('splashScreen').classList.add('hidden');
+          }, delay);
+        }
+      }
+    }
+
+    function renderCards(videos) {
+      videos.forEach(video => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style.backgroundColor = CARD_COLORS[colorIndex % CARD_COLORS.length];
+        colorIndex++;
+
+        card.innerHTML = `
+          <div class="play-overlay">${ICONS.play}</div>
+          <div class="card-content">
+            <div class="text-content">
+              <span class="channel-tag">▶ ${video.channel}</span>
+              <h2 class="card-title">${video.title}</h2>
+              <p class="card-details">Tap anywhere to play</p>
+            </div>
+            <div class="actions"><button class="action-btn like-btn">${ICONS.heart}<span class="action-text">Like</span></button></div>
+          </div>
+        `;
+        
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.actions')) return;
+          openVideo(video.id);
+        });
+        card.querySelector('.like-btn').addEventListener('click', function() { this.classList.toggle('liked'); });
+
+        feedContainer.insertBefore(card, loadingIndicator);
+      });
+
+      infiniteScrollObserver.disconnect();
+      infiniteScrollObserver.observe(loadingIndicator);
+    }
+
+    function renderArticleCards(articles) {
+      articles.forEach(article => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.dataset.id = article.id;
+        card.dataset.url = article.url || '#';
+        card.style.backgroundColor = CARD_COLORS[colorIndex % CARD_COLORS.length];
+        colorIndex++;
+
+        card.innerHTML = `
+          <div class="card-content">
+            <div class="text-content">
+              <span class="channel-tag">${article.reading_time_minutes || 5} min read</span>
+              <h2 class="card-title">${decodeHtml(article.title || 'Untitled article')}</h2>
+              <p class="card-details">${decodeHtml(article.description || 'Tap to read this Dev.to article.')}</p>
+              <div class="read-more-prompt">Tap to read full article &rarr;</div>
+            </div>
+            <div class="actions"><button class="action-btn like-btn">${ICONS.heart}<span class="action-text">${article.public_reactions_count || 'Like'}</span></button></div>
+          </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.actions')) return;
+          openArticle(article.id, article.title || 'Article', article.url || '#');
+        });
+        card.querySelector('.like-btn').addEventListener('click', function() { this.classList.toggle('liked'); });
+
+        feedContainer.insertBefore(card, loadingIndicator);
+      });
+
+      infiniteScrollObserver.disconnect();
+      infiniteScrollObserver.observe(loadingIndicator);
+    }
+
+    // --- Settings UI ---
+    const settingsModal = document.getElementById('settingsModal');
+    document.getElementById('settingsBtn').addEventListener('click', () => { renderSavedChannels(); settingsModal.classList.add('active'); });
+    document.getElementById('closeSettings').addEventListener('click', () => { settingsModal.classList.remove('active'); });
+
+    document.getElementById('searchBtn').addEventListener('click', async () => {
+      const query = document.getElementById('channelSearch').value.trim();
+      const resContainer = document.getElementById('searchResults');
+      if (!query) return;
+      
+      resContainer.innerHTML = '<p style="color:#888;">Searching YouTube...</p>';
+
+      try {
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/search?key=${API_KEY}&part=snippet&type=channel&maxResults=3&q=${encodeURIComponent(query)}`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+        
+        resContainer.innerHTML = '';
+        if (data.items.length === 0) { resContainer.innerHTML = '<p style="color:#ef4444;">No channels found.</p>'; return; }
+
+        data.items.forEach(item => {
+          const div = document.createElement('div'); div.className = 'channel-item';
+          const safeName = item.snippet.channelTitle.replace(/'/g, "\\'"); 
+          div.innerHTML = `
+            <div class="channel-info"><img class="channel-avatar" src="${item.snippet.thumbnails.default.url}" /><span>${item.snippet.channelTitle}</span></div>
+            <button class="add-btn" onclick="addChannel('${item.id.channelId}', '${safeName}', '${item.snippet.thumbnails.default.url}')">Add</button>`;
+          resContainer.appendChild(div);
+        });
+      } catch (err) { resContainer.innerHTML = '<p style="color:#ef4444;">Search failed. (Offline or Quota Exceeded)</p>'; }
+    });
+
+    window.addChannel = function(id, name, avatar) {
+      if (!savedChannels.find(c => c.id === id)) {
+        savedChannels.push({ id, name, avatar });
+        localStorage.setItem('reels_channels', JSON.stringify(savedChannels));
+        document.getElementById('searchResults').innerHTML = '<p style="color:#10b981;">Channel Added!</p>';
+        document.getElementById('channelSearch').value = '';
+        renderSavedChannels(); resetFeed();
+      }
+    };
+
+    window.removeChannel = function(id) {
+      savedChannels = savedChannels.filter(c => c.id !== id);
+      localStorage.setItem('reels_channels', JSON.stringify(savedChannels));
+      renderSavedChannels(); resetFeed();
+    };
+
+    function renderSavedChannels() {
+      const list = document.getElementById('savedChannelsList');
+      list.innerHTML = '';
+      if(savedChannels.length === 0) { list.innerHTML = '<p style="color:#888;">No channels configured.</p>'; return; }
+      savedChannels.forEach(c => {
+        const div = document.createElement('div'); div.className = 'channel-item';
+        div.innerHTML = `<div class="channel-info"><img class="channel-avatar" src="${c.avatar}" /><span>${c.name}</span></div><button class="remove-btn" onclick="removeChannel('${c.id}')">Remove</button>`;
+        list.appendChild(div);
+      });
+    }
+
+    function resetFeed() {
+      document.querySelectorAll('.card').forEach(c => c.remove());
+      channelTokens = {}; currentFetchIndex = 0; devToPage = 1; devToHasMore = true; isDevToFetching = false; isFetching = false; loadMoreVideos();
+    }
+
+    // --- Video Player ---
+    const videoModal = document.getElementById('videoModal');
+    const videoContainer = document.getElementById('videoContainer');
+
+    function openVideo(videoId) {
+      videoContainer.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen="true" webkitallowfullscreen="true" mozallowfullscreen="true"></iframe>`;
+      videoModal.classList.add('active');
+    }
+
+    document.getElementById('closeVideo').addEventListener('click', () => {
+      videoModal.classList.remove('active');
+      setTimeout(() => { videoContainer.innerHTML = ''; }, 300);
+    });
+
+    const articleModal = document.getElementById('articleModal');
+    const articleTitle = document.getElementById('articleTitle');
+    const articleBody = document.getElementById('articleBody');
+
+    async function openArticle(id, title, url) {
+      articleTitle.innerText = title;
+      articleBody.innerHTML = '<div style="text-align:center; padding: 40px; color: #888;">Fetching article...</div>';
+      articleModal.classList.add('active');
+
+      try {
+        const { data } = await fetchJsonWithTimeout(`https://dev.to/api/articles/${id}`);
+        articleBody.innerHTML = data.body_html || `<p><a href="${url}" target="_blank" rel="noopener">Read it directly on Dev.to &rarr;</a></p>`;
+      } catch (error) {
+        articleBody.innerHTML = `<p>Failed to load full content.<br><br><a href="${url}" target="_blank" rel="noopener">Read it directly on Dev.to &rarr;</a></p>`;
+      }
+    }
+
+    document.getElementById('closeArticle').addEventListener('click', () => {
+      articleModal.classList.remove('active');
+      setTimeout(() => { articleModal.scrollTop = 0; }, 300);
+    });
+
+    function decodeHtml(html) { const txt = document.createElement("textarea"); txt.innerHTML = html; return txt.value; }
+    const infiniteScrollObserver = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) return;
+      if (isTextFallback && !shouldUseTextFallback()) {
+        resetFeed();
+      } else if (isTextFallback || shouldUseTextFallback()) {
+        fetchDevToFeed();
+      } else {
+        loadMoreVideos();
+      }
+    }, { root: feedContainer, threshold: 0.1 });
+    loadMoreVideos();
+  </script>
+</body>
+</html>
